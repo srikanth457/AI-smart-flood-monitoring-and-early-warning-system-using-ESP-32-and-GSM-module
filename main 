@@ -1,0 +1,136 @@
+
+#include <HardwareSerial.h>
+
+#define TRIG_PIN 5
+#define ECHO_PIN 18
+#define LED_PIN 26
+#define BUZZER_PIN 25
+
+HardwareSerial sim800(2);
+
+// Change this to your mobile number
+String phoneNumber = "+91XXXXXXXXXX";
+
+// Water-level distance thresholds (cm)
+const float SAFE_LEVEL = 50;
+const float DANGER_LEVEL = 25;
+const float CRITICAL_LEVEL = 15;
+
+String previousStatus = "";
+
+float getWaterDistance() {
+  digitalWrite(TRIG_PIN, LOW);
+  delayMicroseconds(2);
+
+  digitalWrite(TRIG_PIN, HIGH);
+  delayMicroseconds(10);
+  digitalWrite(TRIG_PIN, LOW);
+
+  long duration = pulseIn(ECHO_PIN, HIGH, 30000);
+
+  if (duration == 0) {
+    return -1;
+  }
+
+  return duration * 0.0343 / 2;
+}
+
+void sendSMS(String message) {
+  sim800.println("AT");
+  delay(500);
+
+  sim800.println("AT+CMGF=1");
+  delay(500);
+
+  sim800.println("AT+CMGS=\"" + phoneNumber + "\"");
+  delay(1000);
+
+  sim800.print(message);
+  delay(500);
+
+  sim800.write(26);
+  delay(5000);
+
+  Serial.println("SMS command sent");
+}
+
+void setup() {
+  Serial.begin(115200);
+
+  sim800.begin(9600, SERIAL_8N1, 16, 17);
+
+  pinMode(TRIG_PIN, OUTPUT);
+  pinMode(ECHO_PIN, INPUT);
+  pinMode(LED_PIN, OUTPUT);
+  pinMode(BUZZER_PIN, OUTPUT);
+
+  digitalWrite(LED_PIN, LOW);
+  digitalWrite(BUZZER_PIN, LOW);
+
+  delay(3000);
+
+  Serial.println("AI Smart Flood Monitoring System Started");
+}
+
+void loop() {
+
+  float distance = getWaterDistance();
+
+  if (distance < 0) {
+    Serial.println("Sensor reading error");
+    delay(2000);
+    return;
+  }
+
+  Serial.print("Water Distance: ");
+  Serial.print(distance);
+  Serial.println(" cm");
+
+  String status;
+
+  if (distance <= CRITICAL_LEVEL) {
+    status = "CRITICAL";
+  }
+  else if (distance <= DANGER_LEVEL) {
+    status = "DANGER";
+  }
+  else if (distance <= SAFE_LEVEL) {
+    status = "WARNING";
+  }
+  else {
+    status = "SAFE";
+  }
+
+  Serial.print("Flood Status: ");
+  Serial.println(status);
+
+  if (status == "SAFE") {
+    digitalWrite(LED_PIN, LOW);
+    digitalWrite(BUZZER_PIN, LOW);
+  }
+  else {
+    digitalWrite(LED_PIN, HIGH);
+    digitalWrite(BUZZER_PIN, HIGH);
+  }
+
+  // Send SMS only when status changes
+  if (status != previousStatus) {
+
+    if (status == "WARNING") {
+      sendSMS("WARNING: Water level is rising. Please stay alert.");
+    }
+    else if (status == "DANGER") {
+      sendSMS("DANGER: High water level detected. Take precautions.");
+    }
+    else if (status == "CRITICAL") {
+      sendSMS("CRITICAL FLOOD ALERT! Immediate precautions required.");
+    }
+    else if (status == "SAFE" && previousStatus != "") {
+      sendSMS("Water level has returned to SAFE condition.");
+    }
+
+    previousStatus = status;
+  }
+
+  delay(2000);
+}
